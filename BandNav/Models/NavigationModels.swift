@@ -34,38 +34,64 @@ struct DirectionManeuver: Equatable {
     let emoji: String
     let sfSymbol: String
     let shortLabel: String
+    let bandTag: String
 
     static func parse(from instructions: String) -> DirectionManeuver {
         let text = instructions.lowercased()
 
         if text.contains("arrive") || text.contains("destination") || text.contains("tiba") || text.contains("tujuan") {
-            return DirectionManeuver(emoji: "🏁", sfSymbol: "flag.checkered", shortLabel: "Tiba di Tujuan")
+            return DirectionManeuver(emoji: "🏁", sfSymbol: "flag.checkered", shortLabel: "Tiba di Tujuan", bandTag: "TIBA")
         }
         if text.contains("u-turn") || text.contains("uturn") || text.contains("putar balik") {
-            return DirectionManeuver(emoji: "↪️", sfSymbol: "arrow.uturn.down", shortLabel: "Putar Balik")
+            return DirectionManeuver(emoji: "↪️", sfSymbol: "arrow.uturn.down", shortLabel: "Putar Balik", bandTag: "PUTAR BALIK")
         }
         if text.contains("roundabout") || text.contains("rotary") || text.contains("bundaran") {
-            return DirectionManeuver(emoji: "🔄", sfSymbol: "arrow.triangle.2.circlepath", shortLabel: "Bundaran")
+            return DirectionManeuver(emoji: "🔄", sfSymbol: "arrow.triangle.2.circlepath", shortLabel: "Bundaran", bandTag: "BUNDARAN")
         }
         if text.contains("slight right") || text.contains("keep right") || text.contains("serong kanan") || text.contains("tetap di kanan") {
-            return DirectionManeuver(emoji: "↗️", sfSymbol: "arrow.up.right", shortLabel: "Serong Kanan")
+            return DirectionManeuver(emoji: "↗️", sfSymbol: "arrow.up.right", shortLabel: "Serong Kanan", bandTag: "SERONG KANAN")
         }
         if text.contains("slight left") || text.contains("keep left") || text.contains("serong kiri") || text.contains("tetap di kiri") {
-            return DirectionManeuver(emoji: "↖️", sfSymbol: "arrow.up.left", shortLabel: "Serong Kiri")
+            return DirectionManeuver(emoji: "↖️", sfSymbol: "arrow.up.left", shortLabel: "Serong Kiri", bandTag: "SERONG KIRI")
         }
         if text.contains("right") || text.contains("kanan") {
-            return DirectionManeuver(emoji: "➡️", sfSymbol: "arrow.turn.up.right", shortLabel: "Belok Kanan")
+            return DirectionManeuver(emoji: "➡️", sfSymbol: "arrow.turn.up.right", shortLabel: "Belok Kanan", bandTag: "KANAN")
         }
         if text.contains("left") || text.contains("kiri") {
-            return DirectionManeuver(emoji: "⬅️", sfSymbol: "arrow.turn.up.left", shortLabel: "Belok Kiri")
+            return DirectionManeuver(emoji: "⬅️", sfSymbol: "arrow.turn.up.left", shortLabel: "Belok Kiri", bandTag: "KIRI")
         }
         if text.contains("exit") || text.contains("keluar") {
-            return DirectionManeuver(emoji: "↗️", sfSymbol: "arrow.up.right.square", shortLabel: "Keluar")
+            return DirectionManeuver(emoji: "↗️", sfSymbol: "arrow.up.right.square", shortLabel: "Keluar", bandTag: "KELUAR")
         }
         if text.contains("merge") || text.contains("gabung") {
-            return DirectionManeuver(emoji: "🔀", sfSymbol: "arrow.merge", shortLabel: "Gabung Jalur")
+            return DirectionManeuver(emoji: "🔀", sfSymbol: "arrow.merge", shortLabel: "Gabung Jalur", bandTag: "GABUNG")
         }
-        return DirectionManeuver(emoji: "⬆️", sfSymbol: "arrow.up", shortLabel: "Lurus")
+        return DirectionManeuver(emoji: "⬆️", sfSymbol: "arrow.up", shortLabel: "Lurus", bandTag: "LURUS")
+    }
+
+    static func cleanRoadName(from instructions: String) -> String {
+        let trimmed = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        let prefixes = [
+            "Turn slight right onto ", "Turn slight left onto ",
+            "Turn sharp right onto ", "Turn sharp left onto ",
+            "Turn right onto ", "Turn left onto ",
+            "Keep right onto ", "Keep left onto ",
+            "Continue onto ", "Head onto ", "Merge onto ",
+            "Belok kanan ke ", "Belok kiri ke ",
+            "Serong kanan ke ", "Serong kiri ke ",
+            "Tetap di kanan ke ", "Tetap di kiri ke ",
+            "Lanjutkan ke ", "Masuk ke "
+        ]
+
+        for prefix in prefixes {
+            if trimmed.lowercased().hasPrefix(prefix.lowercased()) {
+                let road = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !road.isEmpty { return road }
+            }
+        }
+        return trimmed
     }
 }
 
@@ -118,6 +144,17 @@ enum NavFormatter {
         } else {
             let km = clamped / 1000.0
             return String(format: "%.1f km", km)
+        }
+    }
+
+    static func compactDistance(_ meters: CLLocationDistance) -> String {
+        let clamped = max(0, meters)
+        if clamped < 1000 {
+            let rounded = Int((clamped / 10.0).rounded() * 10)
+            return "\(max(10, rounded))m"
+        } else {
+            let km = clamped / 1000.0
+            return String(format: "%.1fkm", km)
         }
     }
 

@@ -40,23 +40,30 @@ final class BandNotifier: NSObject, ObservableObject, UNUserNotificationCenterDe
         remainingTime: TimeInterval,
         soundEnabled: Bool
     ) {
-        let distText = NavFormatter.distance(distanceToManeuver)
-        let title = "\(maneuver.emoji) \(distText) • \(maneuver.shortLabel)"
-        let cleanInstruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
-        let etaText = NavFormatter.eta(remainingTime)
-        let remDistText = NavFormatter.distance(remainingDistance)
-
-        let body: String
-        if cleanInstruction.isEmpty {
-            body = "Sisa \(remDistText) • ETA \(etaText)"
+        let distCompact = NavFormatter.compactDistance(distanceToManeuver)
+        let title: String
+        if maneuver.bandTag == "TIBA" {
+            title = "\(maneuver.emoji) TIBA DI TUJUAN"
         } else {
-            body = "\(cleanInstruction)\nSisa \(remDistText) • ETA \(etaText)"
+            title = "\(maneuver.emoji) \(distCompact) \(maneuver.bandTag)"
         }
+
+        let road = DirectionManeuver.cleanRoadName(from: instruction)
+        let remDist = NavFormatter.distance(remainingDistance)
+        let remDur = NavFormatter.duration(remainingTime)
+        let etaText = NavFormatter.eta(remainingTime)
+
+        var lines: [String] = []
+        if !road.isEmpty {
+            lines.append("📍 \(road)")
+        }
+        lines.append("🛣️ \(remDist) • \(remDur)")
+        lines.append("⏱️ Tiba \(etaText)")
 
         deliverNotification(
             identifier: activeTurnNotificationId,
             title: title,
-            body: body,
+            body: lines.joined(separator: "\n"),
             soundEnabled: soundEnabled,
             delay: 0.1
         )
@@ -73,8 +80,8 @@ final class BandNotifier: NSObject, ObservableObject, UNUserNotificationCenterDe
     }
 
     func sendTestNotification(delaySeconds: TimeInterval) {
-        let title = "➡️ 150 m • Belok Kanan"
-        let body = "Tes Huawei Band 11 • Ke Jl. Jenderal Sudirman (ETA \(NavFormatter.eta(600)))"
+        let title = "➡️ 150m KANAN"
+        let body = "📍 Jl. Sudirman\n🛣️ 2.4 km • 8 mnt\n⏱️ Tiba \(NavFormatter.eta(480))"
         deliverNotification(
             identifier: "bandnav.test.\(Int(Date().timeIntervalSince1970))",
             title: title,

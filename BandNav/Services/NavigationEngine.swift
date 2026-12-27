@@ -165,7 +165,7 @@ final class NavigationEngine: ObservableObject {
                     instructions: "Tiba di \(destination.name)",
                     distance: 0,
                     maneuverCoordinate: destination.coordinate,
-                    maneuver: DirectionManeuver(emoji: "🏁", sfSymbol: "flag.checkered", shortLabel: "Tiba di Tujuan")
+                    maneuver: DirectionManeuver(emoji: "🏁", sfSymbol: "flag.checkered", shortLabel: "Tiba di Tujuan", bandTag: "TIBA")
                 )
             )
         }
