@@ -29,14 +29,16 @@ final class NavigationEngine: ObservableObject {
 
     let locationManager: LocationManager
     let notifier: BandNotifier
+    let voiceGuide: VoiceGuide
 
     private var sentThresholdsForStep: Set<String> = []
     private var lastRerouteDate: Date = .distantPast
     private var routeSpeedEstimate: Double = 8.0 // m/s fallback
 
-    init(locationManager: LocationManager, notifier: BandNotifier) {
+    init(locationManager: LocationManager, notifier: BandNotifier, voiceGuide: VoiceGuide) {
         self.locationManager = locationManager
         self.notifier = notifier
+        self.voiceGuide = voiceGuide
 
         self.locationManager.onLocationUpdate = { [weak self] location in
             Task { @MainActor in
@@ -190,8 +192,12 @@ final class NavigationEngine: ObservableObject {
 
         notifier.sendStatusAlert(
             title: "🧭 Navigasi Dimulai",
-            body: "Tujuan: \(destination.name) • \(NavFormatter.distance(remainingDistance)) (\(NavFormatter.duration(remainingTime)))",
+            body: "📍 \(destination.name)\n🛣️ \(NavFormatter.distance(remainingDistance)) • \(NavFormatter.duration(remainingTime))\n⏱️ Tiba \(NavFormatter.eta(remainingTime))",
             soundEnabled: settings.soundEnabled
+        )
+        voiceGuide.speak(
+            "Navigasi dimulai menuju \(destination.name). Jarak \(NavFormatter.distance(remainingDistance)), perkiraan waktu \(NavFormatter.duration(remainingTime)).",
+            enabled: settings.voiceEnabled
         )
 
         if let loc = locationManager.currentLocation {
@@ -204,6 +210,7 @@ final class NavigationEngine: ObservableObject {
         isOffRoute = false
         locationManager.setNavigationMode(false)
         notifier.clearNotifications()
+        voiceGuide.stop()
     }
 
     func clearRoute() {
@@ -225,49 +232,57 @@ final class NavigationEngine: ObservableObject {
         // 1. Check arrival at destination
         let destLoc = CLLocation(latitude: destination.coordinate.latitude, longitude: destination.coordinate.longitude)
         let distToDestination = location.distance(from: destLoc)
-        if distToDestination <= 30 {
+        if distToDestination <= 25 {
             notifier.sendStatusAlert(
-                title: "🏁 Tiba di Tujuan",
-                body: destination.name,
+                title: "🏁 TIBA DI TUJUAN",
+                body: "📍 \(destination.name)",
                 soundEnabled: settings.soundEnabled
             )
+            voiceGuide.speak("Anda telah tiba di tujuan, \(destination.name).", enabled: settings.voiceEnabled)
             stopNavigation()
             return
         }
 
-        // 2. Advance step if we reached the current maneuver point
+        // 2. Evaluate alerts for current upcoming step BEFORE advancing so "SEKARANG!" fires right at the turn
+        let advanceRadius: CLLocationDistance = (transportMode == .walking) ? 8 : 12
+
+        if let currentStep = upcomingStep {
+            let currentManeuverLoc = CLLocation(latitude: currentStep.maneuverCoordinate.latitude, longitude: currentStep.maneuverCoordinate.longitude)
+            let dist = location.distance(from: currentManeuverLoc)
+            distanceToNextManeuver = dist
+            let trailingDist = steps.dropFirst(min(currentStepIndex + 1, steps.count)).reduce(0.0) { $0 + $1.distance }
+            remainingDistance = dist + trailingDist
+            let currentSpeed = location.speed > 1.5 ? location.speed : routeSpeedEstimate
+            remainingTime = remainingDistance / max(1.4, currentSpeed)
+
+            evaluateBandAlerts(for: currentStep, distance: dist)
+        }
+
+        // 3. Advance step once user reaches the maneuver point
         while currentStepIndex < steps.count - 1 {
             let step = steps[currentStepIndex]
             let stepLoc = CLLocation(latitude: step.maneuverCoordinate.latitude, longitude: step.maneuverCoordinate.longitude)
             let dist = location.distance(from: stepLoc)
-            if dist <= 25 {
+            if dist <= advanceRadius {
                 currentStepIndex += 1
                 sentThresholdsForStep.removeAll()
+                if let newStep = upcomingStep {
+                    let newLoc = CLLocation(latitude: newStep.maneuverCoordinate.latitude, longitude: newStep.maneuverCoordinate.longitude)
+                    distanceToNextManeuver = location.distance(from: newLoc)
+                }
             } else {
                 break
             }
         }
 
-        guard let nextStep = upcomingStep else { return }
-        let maneuverLoc = CLLocation(latitude: nextStep.maneuverCoordinate.latitude, longitude: nextStep.maneuverCoordinate.longitude)
-        let distToManeuver = location.distance(from: maneuverLoc)
-        distanceToNextManeuver = distToManeuver
-
-        // Estimate remaining distance & time
-        let trailingStepsDistance = steps.dropFirst(min(currentStepIndex + 1, steps.count)).reduce(0.0) { $0 + $1.distance }
-        remainingDistance = distToManeuver + trailingStepsDistance
-        let currentSpeed = location.speed > 1.5 ? location.speed : routeSpeedEstimate
-        remainingTime = remainingDistance / max(1.4, currentSpeed)
-
-        // 3. Fire smart threshold notifications to Huawei Band 11
-        evaluateBandAlerts(for: nextStep, distance: distToManeuver)
-
-        // 4. Off-route check & auto-reroute
+        // 4. Faster off-route check & auto-reroute (handles wrong turns quickly)
         if settings.autoReroute {
+            let offRouteLimit: CLLocationDistance = (transportMode == .walking) ? 25 : 40
             let distToPolyline = minimumDistance(from: location, to: route.polyline)
-            isOffRoute = distToPolyline > 65
-            if isOffRoute && Date().timeIntervalSince(lastRerouteDate) > 15 {
+            isOffRoute = distToPolyline > offRouteLimit
+            if isOffRoute && Date().timeIntervalSince(lastRerouteDate) > 10 {
                 lastRerouteDate = Date()
+                voiceGuide.speak("Anda keluar jalur, menghitung ulang rute.", enabled: settings.voiceEnabled)
                 Task {
                     await reroute(to: destination)
                 }
@@ -276,17 +291,20 @@ final class NavigationEngine: ObservableObject {
     }
 
     private func evaluateBandAlerts(for step: NavStep, distance: CLLocationDistance) {
-        let thresholds: [(key: String, meters: Double)] = [
-            ("near", settings.nearThresholdMeters),
-            ("mid", settings.midThresholdMeters),
-            ("far", settings.farThresholdMeters)
+        let nowMeters = (transportMode == .walking)
+            ? min(12, settings.nowThresholdMeters)
+            : settings.nowThresholdMeters
+
+        let thresholds: [(key: String, meters: Double, isNow: Bool)] = [
+            ("now", nowMeters, true),
+            ("near", settings.nearThresholdMeters, false),
+            ("mid", settings.midThresholdMeters, false),
+            ("far", settings.farThresholdMeters, false)
         ]
 
-        // Trigger the tightest threshold currently met that hasn't been sent yet for this step
         for threshold in thresholds {
             let token = "\(step.id)_\(threshold.key)"
             if distance <= threshold.meters && !sentThresholdsForStep.contains(token) {
-                // Mark this and larger thresholds as sent so we never fire backwards
                 for t in thresholds where t.meters >= threshold.meters {
                     sentThresholdsForStep.insert("\(step.id)_\(t.key)")
                 }
@@ -296,13 +314,16 @@ final class NavigationEngine: ObservableObject {
                     instruction: step.instructions,
                     remainingDistance: remainingDistance,
                     remainingTime: remainingTime,
-                    soundEnabled: settings.soundEnabled
+                    soundEnabled: settings.soundEnabled,
+                    isTurnNow: threshold.isNow
                 )
+                let spoken = buildSpokenInstruction(for: step, distance: distance, isNow: threshold.isNow)
+                voiceGuide.speak(spoken, enabled: settings.voiceEnabled)
                 return
             }
         }
 
-        // Also send initial alert once when entering a new step if farther than farThreshold
+        // Send initial alert once when entering a new step if farther than farThreshold
         let initialToken = "\(step.id)_init"
         if !sentThresholdsForStep.contains(initialToken) && distance > settings.farThresholdMeters {
             sentThresholdsForStep.insert(initialToken)
@@ -312,19 +333,37 @@ final class NavigationEngine: ObservableObject {
                 instruction: step.instructions,
                 remainingDistance: remainingDistance,
                 remainingTime: remainingTime,
-                soundEnabled: settings.soundEnabled
+                soundEnabled: settings.soundEnabled,
+                isTurnNow: false
             )
         }
+    }
+
+    private func buildSpokenInstruction(for step: NavStep, distance: CLLocationDistance, isNow: Bool) -> String {
+        let road = DirectionManeuver.cleanRoadName(from: step.instructions)
+        let roadSuffix = road.isEmpty ? "" : " ke \(road)"
+
+        if step.maneuver.bandTag == "TIBA" {
+            return isNow ? "Anda tiba di tujuan." : "Dalam \(NavFormatter.distance(distance)), Anda akan tiba di tujuan."
+        }
+        if isNow {
+            return "\(step.maneuver.shortLabel) sekarang\(roadSuffix)."
+        }
+        return "Dalam \(NavFormatter.distance(distance)), \(step.maneuver.shortLabel.lowercased())\(roadSuffix)."
     }
 
     private func reroute(to destination: SearchResultItem) async {
         await calculateRoute(to: destination)
         if activeRoute != nil {
             notifier.sendStatusAlert(
-                title: "🔄 Rute Diperbarui",
-                body: "Mengikuti jalur baru ke \(destination.name)",
+                title: "🔄 RUTE DIPERBARUI",
+                body: "📍 \(destination.name)\n🛣️ \(NavFormatter.distance(remainingDistance)) • \(NavFormatter.duration(remainingTime))",
                 soundEnabled: settings.soundEnabled
             )
+            if let first = upcomingStep {
+                let spoken = buildSpokenInstruction(for: first, distance: distanceToNextManeuver, isNow: false)
+                voiceGuide.speak("Rute diperbarui. \(spoken)", enabled: settings.voiceEnabled)
+            }
         }
     }
 

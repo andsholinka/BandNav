@@ -38,12 +38,15 @@ final class BandNotifier: NSObject, ObservableObject, UNUserNotificationCenterDe
         instruction: String,
         remainingDistance: CLLocationDistance,
         remainingTime: TimeInterval,
-        soundEnabled: Bool
+        soundEnabled: Bool,
+        isTurnNow: Bool = false
     ) {
         let distCompact = NavFormatter.compactDistance(distanceToManeuver)
         let title: String
         if maneuver.bandTag == "TIBA" {
             title = "\(maneuver.emoji) TIBA DI TUJUAN"
+        } else if isTurnNow {
+            title = "\(maneuver.emoji) \(maneuver.bandTag) SEKARANG!"
         } else {
             title = "\(maneuver.emoji) \(distCompact) \(maneuver.bandTag)"
         }

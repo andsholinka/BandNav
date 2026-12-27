@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var engine: NavigationEngine
     @EnvironmentObject private var locationManager: LocationManager
     @EnvironmentObject private var notifier: BandNotifier
+    @EnvironmentObject private var voiceGuide: VoiceGuide
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -46,6 +47,12 @@ struct SettingsView: View {
                         Label("Tes 5 Detik (Lalu Kunci Layar iPhone)", systemImage: "lock.fill")
                     }
 
+                    Button {
+                        voiceGuide.speakTest()
+                    } label: {
+                        Label("Tes Suara Navigasi (Indonesia)", systemImage: "speaker.wave.2.fill")
+                    }
+
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Notifikasi Terakhir:")
                             .font(.caption)
@@ -69,9 +76,15 @@ struct SettingsView: View {
 
                     Stepper("Peringatan Dekat: \(Int(engine.settings.nearThresholdMeters)) m",
                             value: $engine.settings.nearThresholdMeters,
-                            in: 20...100,
+                            in: 30...100,
                             step: 10)
 
+                    Stepper("Belok Sekarang: \(Int(engine.settings.nowThresholdMeters)) m",
+                            value: $engine.settings.nowThresholdMeters,
+                            in: 10...35,
+                            step: 5)
+
+                    Toggle("Panduan Suara (Indonesia)", isOn: $engine.settings.voiceEnabled)
                     Toggle("Suara Notifikasi", isOn: $engine.settings.soundEnabled)
                     Toggle("Hitung Ulang Rute Otomatis", isOn: $engine.settings.autoReroute)
                 }

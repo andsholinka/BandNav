@@ -114,11 +114,13 @@ struct SearchResultItem: Identifiable {
 struct BandAlertSettings: Codable, Equatable {
     var farThresholdMeters: Double = 500
     var midThresholdMeters: Double = 150
-    var nearThresholdMeters: Double = 40
+    var nearThresholdMeters: Double = 50
+    var nowThresholdMeters: Double = 20
     var soundEnabled: Bool = true
+    var voiceEnabled: Bool = true
     var autoReroute: Bool = true
 
-    private static let storageKey = "BandNav.BandAlertSettings"
+    private static let storageKey = "BandNav.BandAlertSettings.v2"
 
     static func load() -> BandAlertSettings {
         guard let data = UserDefaults.standard.data(forKey: storageKey),

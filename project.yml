@@ -10,8 +10,8 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "3"
 
 targets:
   BandNav:
@@ -24,14 +24,15 @@ targets:
       path: BandNav/Info.plist
       properties:
         CFBundleDisplayName: BandNav
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "3"
         UILaunchScreen:
           UIColorName: AccentColor
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - location
+          - audio
         NSLocationWhenInUseUsageDescription: "BandNav memerlukan akses lokasi untuk menghitung rute dan menampilkan navigasi belokan ke Huawei Band 11."
         NSLocationAlwaysAndWhenInUseUsageDescription: "BandNav memerlukan akses lokasi di latar belakang agar instruksi navigasi tetap terkirim ke Huawei Band 11 saat layar iPhone terkunci."
     settings:
